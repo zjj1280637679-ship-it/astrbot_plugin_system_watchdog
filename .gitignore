@@ -1,0 +1,31 @@
+# Python and local checks
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage*
+htmlcov/
+.venv/
+venv/
+build/
+dist/
+*.zip
+
+# Local settings, logs and private state
+.env
+.env.*
+*.key
+*.pem
+*.log
+*.db
+*.db-*
+*.sqlite*
+*_config.json
+data/
+desk-v2/
+plugin_data/
+artifacts/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

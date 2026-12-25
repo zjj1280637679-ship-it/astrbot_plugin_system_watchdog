@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="320" viewBox="0 0 1080 320" role="img" aria-labelledby="t desc">
+<title id="t">慢响应观察什么时候会结束</title>
+<desc id="desc">示例规则超过六秒时排队，冷却十分钟。六点一秒时命中，一分钟后的八秒响应在冷却中，再过一分钟的两秒成功响应会撤销规则。随后七点五秒的响应不再触发这条规则。</desc>
+<rect width="1080" height="320" rx="22" fill="#fff8e6"/>
+<g font-family="system-ui, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" fill="#142850">
+  <text x="42" y="54" font-size="27" font-weight="700">一次临时观察</text>
+  <text x="1038" y="53" font-size="20" fill="#435477" text-anchor="end">超过 6 秒唤醒　·　成功且不超过 2 秒就停止</text>
+  <path d="M43 80H1037" stroke="#e2d9be" stroke-width="2"/>
+  <path d="M147 176H671" stroke="#23396b" stroke-width="4"/>
+  <path d="M671 176H933" stroke="#91a2af" stroke-width="4" stroke-dasharray="10 10"/>
+  <g text-anchor="middle">
+    <g font-size="32" font-weight="750"><text x="147" y="137">6.1 秒</text><text x="409" y="137">8 秒</text><text x="671" y="137" fill="#076b60">2 秒</text><text x="933" y="137" fill="#65718b">7.5 秒</text></g>
+    <g stroke-width="4" stroke="#162c56"><circle cx="147" cy="176" r="18" fill="#ffc554"/><circle cx="409" cy="176" r="18" fill="#fff8e6"/><circle cx="671" cy="176" r="18" fill="#6deaaf"/><circle cx="933" cy="176" r="18" fill="#fff8e6" stroke="#91a2af"/></g>
+    <path d="M405 170V182M413 170V182M663 176l6 6 11-13" fill="none" stroke="#162c56" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M927 176h12" fill="none" stroke="#91a2af" stroke-width="4" stroke-linecap="round"/>
+    <g font-size="24" font-weight="700"><text x="147" y="237">首次命中</text><text x="409" y="237">冷却中</text><text x="671" y="237" fill="#076b60">成功，撤销规则</text><text x="933" y="237" fill="#65718b">不再触发</text></g>
+    <g font-size="19" fill="#475779"><text x="147" y="274">后台排队</text><text x="409" y="274">1 分钟后，不重复排队</text><text x="671" y="274">再过 1 分钟，本地处理</text><text x="933" y="274">即使再次变慢</text></g>
+  </g>
+</g></svg>

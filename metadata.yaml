@@ -1,0 +1,14 @@
+name: astrbot_plugin_system_watchdog
+display_name: 暗智能体
+author: zjj1280637679-ship-it
+version: "0.2.2"
+desc: "给 AstrBot 搭一个安静的后台助手。默认只在主对话上下文首次超过 82% 时唤醒，可按会话试算规则、定时回看，也能设置故障恢复后自动撤销观察。后台模型需单独配置。"
+short_desc: "按对话观察运行指标，按需唤醒，恢复后可自动停止追踪。"
+repo: https://github.com/zjj1280637679-ship-it/astrbot_plugin_system_watchdog
+astrbot_version: ">=4.30.4,<=4.30.5"
+category: ai_context
+tags:
+  - 上下文
+  - 自唤醒
+  - 运行监测
+  - 故障排查

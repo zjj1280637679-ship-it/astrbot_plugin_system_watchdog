@@ -1,0 +1,1 @@
+"""Independent AstrBot system watchdog."""

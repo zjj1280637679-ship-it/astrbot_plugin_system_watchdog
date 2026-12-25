@@ -1,0 +1,39 @@
+name: 故障反馈
+description: 帮我们复现未唤醒、意外唤醒、停止或摘要问题
+title: "[故障] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        谢谢你来帮忙。这里是公开页面，请只使用虚构样本，不要上传私聊、密钥、会话标识、完整日志或私有档案。涉及安全漏洞请看 [安全说明](https://github.com/zjj1280637679-ship-it/astrbot_plugin_system_watchdog/security/policy)。
+  - type: input
+    id: versions
+    attributes:
+      label: 插件与 AstrBot 版本、平台和运行环境
+      placeholder: "例如 0.2.2 · AstrBot 4.30.4 · WebChat · Windows"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 运行模式
+      options:
+        - 仅本地
+        - 已选择提供商
+        - 暂停
+        - 尚未成功安装
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 可以怎样复现
+      description: 可附一条使用合成事件的试算命令。不要粘贴真实 ID。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 你期待看到什么，实际发生了什么
+    validations:
+      required: true

@@ -1,0 +1,16 @@
+name: 改进建议
+description: 分享一个你希望暗智能体留意的场景
+title: "[建议] "
+body:
+  - type: textarea
+    id: story
+    attributes:
+      label: 你想解决什么问题
+      description: 用虚构的例子描述即可，请勿提供对话原文或凭据。
+    validations:
+      required: true
+  - type: textarea
+    id: conditions
+    attributes:
+      label: 希望什么时候唤醒，什么时候停止
+      description: 可以分别给出一个应该命中和一个不该命中的例子。

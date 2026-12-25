@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="345" viewBox="0 0 1040 345" role="img" aria-labelledby="title desc">
+<title id="title">越过 82% 才排队</title>
+<desc id="desc">按每轮开始时的数据，78%、82%、83%、86%、80%、84%。只在第一次达到 83% 和回落后达到 84% 时排队。</desc>
+<rect width="1040" height="345" rx="22" fill="#112347"/>
+<g font-family="system-ui, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" fill="#fff4d7">
+<text x="36" y="46" font-size="25" font-weight="700">主对话窗口用量</text>
+<circle cx="747" cy="39" r="8" fill="#ffca50"/><text x="764" y="46" font-size="18">排队</text>
+<circle cx="870" cy="39" r="8" fill="#69e3b1"/><text x="887" y="46" font-size="18">不排队</text>
+<path d="M106 179H1002" fill="none" stroke="#b4cde3" stroke-width="2" stroke-dasharray="8 8"/>
+<text x="35" y="186" font-size="21" fill="#b4cde3">82%</text>
+<path d="M155 251L315 179L475 161L635 107L795 215L955 143" stroke="#69e3b1" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<g fill="#69e3b1" stroke="#112347" stroke-width="4"><circle cx="155" cy="251" r="10"/><circle cx="315" cy="179" r="10"/><circle cx="635" cy="107" r="10"/><circle cx="795" cy="215" r="10"/></g>
+<g fill="#ffca50" stroke="#112347" stroke-width="4"><circle cx="475" cy="161" r="14"/><circle cx="955" cy="143" r="14"/></g>
+<g text-anchor="middle" font-size="22" font-weight="700"><text x="155" y="226">78%</text><text x="315" y="151">82%</text><text x="475" y="130" fill="#ffca50">83%</text><text x="635" y="81">86%</text><text x="795" y="252">80%</text><text x="955" y="113" fill="#ffca50">84%</text></g>
+<g text-anchor="middle" font-size="20" fill="#d4e4f5"><text x="155" y="309">线内</text><text x="315" y="309">正好到线</text><text x="475" y="309" fill="#ffca50">首次越线</text><text x="635" y="309">仍在线上方</text><text x="795" y="309">回到线内</text><text x="955" y="309" fill="#ffca50">再次越线</text></g>
+</g></svg>

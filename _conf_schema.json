@@ -1,0 +1,37 @@
+{
+  "enabled": {
+    "type": "bool",
+    "description": "启用暗智能体",
+    "default": true,
+    "hint": "关闭后停止这个插件的观察和后台处理。保存后确认插件已重载。"
+  },
+  "wake_provider_id": {
+    "type": "string",
+    "description": "后台对话提供商实例",
+    "_special": "select_provider",
+    "default": "",
+    "hint": "先留空即可试算规则，期间不会调用后台模型或消耗定时器。需要唤醒时，选择已启用、支持工具调用的对话提供商实例。模型调用可能计费。"
+  },
+  "sessions": {
+    "type": "list",
+    "description": "允许观察的会话（UMO）",
+    "_special": "umo",
+    "items": {
+      "type": "string"
+    },
+    "default": [],
+    "hint": "建议先选一个管理员私聊。留空会覆盖宿主允许本插件的所有会话，可能包含群聊。每个会话内按对话编号独立保存。"
+  },
+  "redline_window": {
+    "type": "int",
+    "description": "主对话窗口覆盖值（token）",
+    "default": 0,
+    "hint": "0 表示跟随宿主。用量从线内升到超过 82% 时排队一次，回落到线内后可以再次触发。这里仅影响观察，不修改宿主的压缩设置。"
+  },
+  "own_window": {
+    "type": "int",
+    "description": "暗智能体自己的摘要窗口上限（token）",
+    "default": 128000,
+    "hint": "允许 4096 至 2000000，受实际模型窗口限制。约 82% 或余量不足时摘要较早历史，尽量保留半个窗口的近期原文。"
+  }
+}

@@ -22,7 +22,8 @@ from .desk import Desk, digest, encode
 from .telemetry import classify_failure, in_background
 
 NAME = "astrbot_plugin_system_watchdog"
-VERSION = "0.2.2"
+VERSION = "0.2.3"
+_ORIGIN = "_" + NAME + "_origin"
 
 
 class MissingConversation(ValueError):
@@ -101,6 +102,8 @@ class SystemWatchdog(Star):
 
     async def terminate(self):
         self.running = False
+        if self.service is not None:
+            self.service.stop()
         for task in self.jobs:
             task.cancel()
         await asyncio.gather(*self.jobs, return_exceptions=True)
@@ -196,6 +199,13 @@ class SystemWatchdog(Star):
         if existing and existing.get("begun"):
             return
         self.pending.pop(id(event), None)
+        # A late callback can outlive the bounded request map. Mark the event
+        # before any await, including requests we must ignore (e.g. pause).
+        try:
+            setattr(event, _ORIGIN, "")
+        except (AttributeError, TypeError):
+            desk.stats["errors"] += 1
+            return
         conv = get(req, "conversation")
         room = await self._room(event, get(conv, "cid"))
         if not room or room.data["paused"]:
@@ -247,6 +257,7 @@ class SystemWatchdog(Star):
                 context_limit=limit,
             ),
         )
+        setattr(event, _ORIGIN, room.path.stem)
         self.pending[id(event)] = run
 
     @filter.on_agent_begin()
@@ -280,7 +291,9 @@ class SystemWatchdog(Star):
         if not self._allowed(event) or get(resp, "is_chunk"):
             return
         run = self._run(event)
-        room = run["room"] if run else await self._room(event)
+        if not run:
+            return
+        room = run["room"]
         usage = get(resp, "usage")
         bad = get(resp, "role") == "err"
         self._emit(
@@ -289,11 +302,11 @@ class SystemWatchdog(Star):
             "provider",
             input_tokens=get(usage, "input"),
             output_tokens=get(usage, "output"),
-            elapsed_ms=elapsed(run) if run else None,
+            elapsed_ms=elapsed(run),
             success=not bad,
             level="error" if bad else "info",
             code=classify_failure(get(resp, "completion_text")) if bad else "ok",
-            **(run["metrics"] if run else {}),
+            **run["metrics"],
         )
 
     @filter.on_llm_tool_respond()
@@ -303,14 +316,14 @@ class SystemWatchdog(Star):
         if not self._allowed(event):
             return
         run = self._run(event)
-        room = run["room"] if run else await self._room(event)
-        extra = {}
-        if run:
-            name = digest(str(get(tool, "name") or ""))
-            run["repeat"] = run["repeat"] + 1 if run["last"] == name else 1
-            run["last"] = name
-            run["hop"] += 1
-            extra.update(repeat=run["repeat"], hop=run["hop"])
+        if not run:
+            return
+        room = run["room"]
+        name = digest(str(get(tool, "name") or ""))
+        run["repeat"] = run["repeat"] + 1 if run["last"] == name else 1
+        run["last"] = name
+        run["hop"] += 1
+        extra = dict(repeat=run["repeat"], hop=run["hop"])
         if tool_result is not None:
             parts = get(tool_result, "content") or []
             extra.update(
@@ -344,7 +357,9 @@ class SystemWatchdog(Star):
                 self.pending.pop(id(event), None)
             return
         run = self._run(event, finish=True)
-        room = run["room"] if run else await self._room(event)
+        if not run:
+            return
+        room = run["room"]
         reason = get(run_context, "run_end_reason")
         reason = get(reason, "value", reason)
         bad = reason == "error" or get(response, "role") == "err"
@@ -360,8 +375,8 @@ class SystemWatchdog(Star):
             code=code,
             level="error" if bad else "info",
             success=code == "ok" and response is not None,
-            hop=run["hop"] if run else None,
-            elapsed_ms=elapsed(run) if run else None,
+            hop=run["hop"],
+            elapsed_ms=elapsed(run),
         )
 
     @filter.on_plugin_error()
@@ -375,7 +390,18 @@ class SystemWatchdog(Star):
     ):
         if not self._allowed(event) or plugin_name == NAME:
             return
-        room = await self._room(event)
+        run = self._run(event)
+        if run:
+            room = run["room"]
+        else:
+            # A standalone plugin error need not have an LLM request. For
+            # a finished/evicted request only its original room may receive it.
+            origin = getattr(event, _ORIGIN, None)
+            if origin == "":
+                return
+            room = await self._room(event)
+            if origin is not None and (not room or room.path.stem != origin):
+                return
         if room:
             self._emit(
                 room,

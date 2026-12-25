@@ -97,8 +97,16 @@ def validate(core, filename):
         "uninstalled",
         "dispatched",
         "identity_checked",
+        "automatic_stop",
+        "attribution",
         "tool_role",
     } <= {r["phase"] for r in trace}
+    assert {r["mode"] for r in trace if r["phase"] == "attribution"} == {
+        "active",
+        "paused",
+        "evicted",
+        "ended",
+    }
     print(result.stdout.strip())
     return trace
 

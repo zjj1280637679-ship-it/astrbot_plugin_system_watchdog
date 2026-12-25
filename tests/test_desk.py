@@ -87,6 +87,32 @@ class DeskTests(unittest.IsolatedAsyncioTestCase):
         self.service = self.open()
         self.room = self.service.room("fixture-umo", "first")
 
+    def test_archive_roundtrip_past_windows_path_limit(self):
+        history = [
+            {"role": "user", "content": "a"},
+            {"role": "assistant", "content": "b"},
+        ]
+        for length in (259, 260, 261, 285):
+            with self.subTest(length=length):
+                base = self.root / "x" / "desk-v2" / "archives" / ("x" * 87)
+                count = max(1, length + 1 - len(str(base).encode("utf-16-le")) // 2)
+                root = self.root / ("x" * count)
+                service = desk.Desk(root)
+                room = service.room("one", "two")
+                room.commit(history=history)
+                # Use the actual storage paths for cleanup on legacy Windows.
+                self.addCleanup(room.path.unlink, missing_ok=True)
+                key = service.control(room, {"op": "archive"})["id"]
+                folder = desk._storage_path(service.path / "archives", 87)
+                archive = folder / (room.path.stem + "-" + key + ".json")
+                self.addCleanup(archive.unlink, missing_ok=True)
+                self.assertFalse(room.data["history"])
+                loaded = desk.Desk(root)
+                current = loaded.room("one", "two")
+                loaded.control(current, {"op": "restore", "id": key})
+                self.assertEqual(current.data["history"], history)
+                self.assertEqual(json.loads(archive.read_bytes()), history)
+
     def tearDown(self):
         self.assertFalse(desk.in_background.get())
         self.assertTrue(all(self.model.background))
@@ -362,6 +388,72 @@ class DeskTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.room.data["wakes"], 1)
         self.assertIsNone(self.room.data["pending"])
         self.assertEqual(self.room.board.dump(), [])
+
+    async def check_worker_shutdown(self, mode):
+        if mode == "late_summary":
+            self.full_history()
+        else:
+            self.wake("甲")
+        other = self.service.room("fixture-umo", "second")
+        self.wake("乙", other)
+        saved = [copy.deepcopy(room.data) for room in (self.room, other)]
+        self.model.release.clear()
+        original = self.model._result
+
+        async def provider(value):
+            try:
+                return await original(value)
+            except asyncio.CancelledError:
+                # Only interfere with the first dispatch, never test cleanup.
+                if len(self.model.asks) + len(self.model.summaries) != 1:
+                    raise
+                if mode == "error":
+                    raise RuntimeError("provider interrupted") from None
+                if mode == "late_reply":
+                    return "迟到的回复", [timer("过时操作")]
+                if mode == "late_summary":
+                    return "迟到的摘要"
+                raise
+
+        fault = OSError("storage offline") if mode == "disk" else None
+        with patch.object(self.model, "_result", provider):
+            worker = asyncio.create_task(self.service.worker())
+            self.addAsyncCleanup(self.finish_task, worker)
+            await asyncio.wait_for(self.model.entered.wait(), 2)
+            with patch.object(desk, "save", wraps=desk.save, side_effect=fault):
+                worker.cancel()
+                # A timeout must not silently issue a second cancellation.
+                done, _ = await asyncio.wait({worker}, timeout=2)
+        self.assertEqual(len(self.model.asks) + len(self.model.summaries), 1)
+        self.assertIn(worker, done)
+        if not worker.cancelled():
+            worker.result()
+
+        self.model.release.set()
+        self.restart()
+        for cid, before in zip(("first", "second"), saved, strict=True):
+            room = self.service.room("fixture-umo", cid)
+            self.assertEqual(room.data, before)
+            await self.service.process(room)
+            await self.service.process(room)
+            self.assertEqual(room.data["wakes"], 1)
+            self.assertIsNone(room.data["pending"])
+        self.assertEqual(
+            [p["唤醒"]["manual"] for p, _ in self.model.asks[-2:]],
+            [state["pending"]["manual"] for state in saved],
+        )
+
+    async def test_worker_shutdown_with_storage_failure(self):
+        await self.check_worker_shutdown("disk")
+
+    async def test_worker_shutdown_with_provider_error(self):
+        await self.check_worker_shutdown("error")
+
+    async def test_worker_shutdown_with_late_reply(self):
+        await self.check_worker_shutdown("late_reply")
+
+    async def test_worker_shutdown_with_late_summary(self):
+        await self.check_worker_shutdown("late_summary")
 
     async def test_worker_coalesces_concurrent_triggers_then_goes_idle(self):
         self.service.control(self.room, pattern(cooldown_seconds=0))

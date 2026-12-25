@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "astrbot_plugin_system_watchdog"
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 HOSTS = ("4.30.4", "4.30.5")
 HOST_RANGE = f">={HOSTS[0]},<={HOSTS[1]}"
 MODULES = (
@@ -71,7 +71,7 @@ def tests():
     sys.modules[NAME] = package
     suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
     result = unittest.TextTestRunner().run(suite)
-    if not result.wasSuccessful() or result.skipped or result.testsRun < 92:
+    if not result.wasSuccessful() or result.skipped or result.testsRun < 97:
         raise SystemExit("Offline tests incomplete")
     return result.testsRun
 

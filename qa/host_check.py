@@ -17,7 +17,7 @@ import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -517,6 +517,198 @@ async def add_rule(instance, handler, cfg, room):
     return copy.deepcopy(rule)
 
 
+async def check_attribution(instance, root, cid):
+    """Run host callbacks on disposable desks, including a real worker with a stub."""
+    from astrbot.core.agent.message import Message
+    from astrbot.core.pipeline.context_utils import call_event_hook
+    from astrbot.core.provider.entities import LLMResponse, ProviderRequest
+    from astrbot.core.star.star_handler import EventType
+
+    module = sys.modules[ENTRY]
+    conversations = instance.context.conversation_manager
+    umo = message().unified_msg_origin
+    calls = []
+    answered = asyncio.Event()
+
+    async def provider(**kwargs):
+        assert kwargs["chat_provider_id"] == "local"
+        assert CANARY not in kwargs["prompt"]
+        calls.append(json.loads(kwargs["prompt"])["唤醒"])
+        answered.set()
+        return LLMResponse("assistant", completion_text="offline result")
+
+    model = module.Investigator(
+        SimpleNamespace(llm_generate=provider, get_provider_by_id=lambda _: None),
+        "local",
+        128000,
+    )
+    response = LLMResponse("assistant", completion_text=CANARY)
+    done = SimpleNamespace(
+        context=SimpleNamespace(is_subagent=False), run_end_reason="completed"
+    )
+
+    async def fire(event, kind, *args):
+        # AstrBot reports a failed handler through tracing and continues dispatch.
+        with patch.object(event.trace, "record", wraps=event.trace.record) as trace:
+            assert not await call_event_hook(event, kind, *args)
+        results = [
+            (call.kwargs["plugin"], call.kwargs["hook"], call.kwargs["status"])
+            for call in trace.call_args_list
+            if call.args and call.args[0] == "handler_end"
+        ]
+        assert results == [(NAME, kind.name, "success")], (kind.name, results)
+
+    async def request():
+        event = message()
+        req = ProviderRequest(prompt=CANARY)
+        event.set_extra("provider_request", req)
+        await fire(event, EventType.OnLLMRequestEvent, req)
+        return event
+
+    async def begin():
+        event = await request()
+        run = SimpleNamespace(
+            context=done.context, messages=[Message(role="user", content=CANARY)]
+        )
+        await fire(event, EventType.OnAgentBeginEvent, run)
+        return event
+
+    async def switched(mode):
+        desk = instance.service
+        a = desk.room(umo, cid)
+        if mode == "paused":
+            desk.control(a, dict(op="pause", value=True))
+        if mode == "active":
+            desk.control(a, dict(op="set", name="owner", condition="kind == 'plugin'"))
+        event = await begin()
+        if mode != "paused":
+            assert instance.pending[id(event)]["room"] is a
+            assert a.metrics["kind"] == "request"
+        else:
+            assert a.data["paused"] and a.metrics is None
+        if mode == "evicted":
+            # Retain the events so eviction cannot be confused with weakref cleanup.
+            others = [await request() for _ in range(257)]
+            assert id(event) not in instance.pending
+            assert id(others[-1]) in instance.pending
+        other_id = await conversations.new_conversation(umo, platform_id="offline")
+        assert other_id != cid
+        assert await conversations.get_curr_conversation_id(umo) == other_id
+        b = desk.room(umo, other_id)
+        for kind in ("response", "tool", "plugin", "done"):
+            desk.control(
+                b, dict(op="set", name=kind, condition=f"kind == '{kind}'", once=True)
+            )
+        desk.control(
+            b,
+            dict(
+                op="set",
+                name="keep",
+                condition="kind == 'request'",
+                stop_when="kind == 'plugin'",
+            ),
+        )
+        before = copy.deepcopy(b.data)
+        saved = b.path.read_bytes()
+        if mode == "ended":
+            await fire(event, EventType.OnAgentDoneEvent, done, response)
+            assert id(event) not in instance.pending
+        await fire(event, EventType.OnLLMResponseEvent, response)
+        if mode == "active":
+            assert a.metrics["kind"] == "response"
+        await fire(
+            event,
+            EventType.OnLLMToolRespondEvent,
+            SimpleNamespace(name=CANARY),
+            {},
+            SimpleNamespace(content=[], isError=False),
+        )
+        if mode == "active":
+            assert a.metrics["kind"] == "tool"
+        await fire(
+            event,
+            EventType.OnPluginErrorEvent,
+            CANARY,
+            CANARY,
+            ValueError(CANARY),
+            CANARY,
+        )
+        if mode == "active":
+            assert a.metrics["kind"] == "plugin"
+            assert a.data["pending"]["reasons"] == ["owner"]
+            await desk.process(a)
+            assert a.data["wakes"] == 1 and calls[0]["event"]["kind"] == "plugin"
+        await fire(event, EventType.OnAgentDoneEvent, done, response)
+        if mode == "active":
+            assert a.metrics["kind"] == "done"
+        elif mode == "paused":
+            assert a.metrics is None
+        await desk.process(b)
+        assert b.metrics is None and b.data == before, mode
+        assert b.board.dump() == before["rules"] and b.path.read_bytes() == saved, mode
+        assert len(calls) == int(mode == "active") and not desk.stats["errors"], mode
+        emit("attribution", mode=mode, owner_calls=len(calls), other_untouched=True)
+
+    async def recovery():
+        desk = instance.service
+        room = desk.room(umo, cid)
+        desk.control(
+            room,
+            dict(
+                op="set",
+                name="watch",
+                condition="kind == 'response' and not success",
+                stop_when="kind == 'response' and success",
+            ),
+        )
+        keep = desk.control(room, dict(op="set", name="keep", after_seconds=3600))
+        worker = asyncio.create_task(desk.worker())
+        try:
+            event = await begin()
+            failure = LLMResponse("err", completion_text=CANARY)
+            await fire(event, EventType.OnLLMResponseEvent, failure)
+            await asyncio.wait_for(answered.wait(), timeout=5)
+            assert calls[0]["reasons"] == ["watch"] and not calls[0]["event"]["success"]
+            assert room.data["wakes"] == 1 and len(room.data["history"]) == 2
+            assert room.data["last"]["note"] == "offline result"
+            assert room.board.dump()[0]["last_hit"] is not None
+            await fire(event, EventType.OnAgentDoneEvent, done, failure)
+            recovered = await begin()
+            await fire(recovered, EventType.OnLLMResponseEvent, response)
+            assert room.metrics["success"] and desk.stats["retired"] == 1
+            assert room.board.dump() == room.data["rules"] == [keep["rule"]]
+            await fire(recovered, EventType.OnAgentDoneEvent, done, response)
+            assert not room.data["pending"] and not room.busy and not instance.pending
+            assert not desk.stats["errors"] and not room.data["failures"]
+            assert not worker.done() and len(calls) == 1
+            assert json.loads(room.path.read_bytes()) == room.data
+            emit(
+                "automatic_stop", simulated_calls=1, retired=1, unrelated_retained=True
+            )
+        finally:
+            worker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker
+
+    assert not instance.pending
+    for mode in ("same", "active", "paused", "evicted", "ended"):
+        calls.clear()
+        answered.clear()
+        desk = module.Desk(root / "probes" / mode, model)
+        with (
+            patch.object(instance, "service", desk),
+            patch.object(instance, "pending", instance.pending.copy()),
+        ):
+            try:
+                assert await conversations.get_curr_conversation_id(umo) == cid
+                if mode == "same":
+                    await recovery()
+                else:
+                    await switched(mode)
+            finally:
+                await conversations.switch_conversation(umo, cid)
+
+
 async def exercise(root, dest, version):
     from astrbot.core import LogBroker, LogManager, astrbot_config, db_helper, logger
     from astrbot.core.conversation_mgr import ConversationManager
@@ -644,24 +836,44 @@ async def exercise(root, dest, version):
 
         module = sys.modules[ENTRY]
 
+        from astrbot.core.provider.provider import Provider
+
         async def local_provider(**kw):
-            if kw["tools"] is None:
+            assert kw["request_max_retries"] == 1 and kw["system_prompt"]
+            if kw["func_tool"] is None:
+                assert kw["prompt"] == "旧内容"
                 assert not kw.get("contexts")
                 return LLMResponse("assistant", completion_text="简要回顾")
-            assert [t.name for t in kw["tools"].tools] == ["wake_board"]
+            assert kw["prompt"] == "测试" and kw["contexts"] == []
+            (tool,) = kw["func_tool"].openai_schema()
+            assert tool["function"]["name"] == "wake_board"
+            params = tool["function"]["parameters"]
+            assert set(params["required"]) == set(params["properties"])
+            assert params["additionalProperties"] is False
             return LLMResponse(
                 "tool",
                 tools_call_name=["wake_board"],
                 tools_call_args=[dict(op="set", name="probe", after_seconds=5)],
             )
 
-        fake = module.Investigator(
-            SimpleNamespace(llm_generate=local_provider), "local", 128000
+        async def lookup(provider_id):
+            assert provider_id == "local"
+            return Mock(spec=Provider, text_chat=local_provider)
+
+        # Exercise the real Context.llm_generate and ToolSet serialization.
+        providers = SimpleNamespace(get_provider_by_id=lookup)
+        with patch.object(ctx, "provider_manager", providers):
+            fake = module.Investigator(ctx, "local", 128000)
+            _, actions = await fake.ask("测试", [])
+            assert actions == [dict(op="set", name="probe", after_seconds=5)]
+            assert await fake.summarize("旧内容") == "简要回顾"
+        emit(
+            "tool_role",
+            simulated=True,
+            host_generate=True,
+            actions=len(actions),
+            summary_tools=False,
         )
-        _, actions = await fake.ask("测试", [])
-        assert actions == [dict(op="set", name="probe", after_seconds=5)]
-        assert await fake.summarize("旧内容") == "简要回顾"
-        emit("tool_role", simulated=True, actions=len(actions), summary_tools=False)
         path = room.path
         tasks = asyncio.all_tasks() - baseline
         fresh, fresh_command = await load(False)
@@ -676,6 +888,8 @@ async def exercise(root, dest, version):
         assert restored.data == json.loads(path.read_text("utf-8"))
         emit("rules_restored", rules=1, same_conversation=True, raw_probe_stored=False)
         assert await dispatch(fresh, cid) is restored
+        await check_attribution(fresh, root, cid)
+        assert fresh.service.room(umo, cid) is restored
         tasks = asyncio.all_tasks() - baseline
         assert dest == root / "data/plugins" / NAME
         await manager.uninstall_plugin(NAME)

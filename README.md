@@ -4,7 +4,7 @@
 
 **给 AstrBot 一位能自己结束观察的后台助手。** 你照常聊天，它在后台留意上下文用量、响应耗时和工具运行情况。什么时候叫醒它，什么时候让它休息，都可以按对话设置。
 
-**0.2.2**　·　AstrBot **4.30.4 / 4.30.5**　·　Python **3.12** 已验证　·　[MIT](LICENSE)
+**0.2.3**　·　AstrBot **4.30.4 / 4.30.5**　·　Python **3.12**　·　[MIT](LICENSE)
 
 [下载安装包](https://github.com/zjj1280637679-ship-it/astrbot_plugin_system_watchdog/releases/latest)　·　[进阶指南](docs/guide.md)　·　[数据与费用](docs/privacy.md)　·　[故障排查](docs/guide.md#troubleshooting)　·　[更新记录](CHANGELOG.md)
 
@@ -28,7 +28,7 @@
 https://github.com/zjj1280637679-ship-it/astrbot_plugin_system_watchdog
 ```
 
-也可以从 [Releases](https://github.com/zjj1280637679-ship-it/astrbot_plugin_system_watchdog/releases/latest) 下载 `astrbot_plugin_system_watchdog-v0.2.2.zip`，选择从文件安装。两种方式任选一种。插件本身不需要额外安装 Python 依赖。老用户请先看[升级和回退](CHANGELOG.md)。
+也可以从 [Releases](https://github.com/zjj1280637679-ship-it/astrbot_plugin_system_watchdog/releases/latest) 下载 `astrbot_plugin_system_watchdog-v0.2.3.zip`，选择从文件安装。插件无需额外安装 Python 依赖。老用户请先看[升级和回退](CHANGELOG.md)，尤其是没有默认更新来源的 0.2.1 试用版。
 
 ### 2　用管理员私聊试算
 
@@ -53,7 +53,7 @@ https://github.com/zjj1280637679-ship-it/astrbot_plugin_system_watchdog
 `{"queued":true}` 表示已经排队。等待“已完成”次数增加，再查看“最近”。后台记录不会主动发到群里。确认模型能正常响应后，再去[设置第一条规则或定时器](docs/guide.md)。
 
 > [!IMPORTANT]
-> `sessions` 留空会覆盖所有获准使用本插件的会话，可能包括群聊。管理命令只能操作管理员当前私聊中的当前对话。接入模型前，先确认你希望观察哪些会话。
+> `sessions` 留空会观察宿主允许的所有会话，可能包括群聊。接入模型前请核对范围和旧计划。管理命令只能操作管理员当前私聊中的当前对话。
 
 ## 什么时候该让它休息
 
@@ -65,7 +65,7 @@ https://github.com/zjj1280637679-ship-it/astrbot_plugin_system_watchdog
 | 恢复本对话 | `/syswatch 恢复` |
 | 查看更多用法 | `/syswatch 帮助` |
 
-要停止所有会话，请在 AstrBot 中禁用插件。切换主对话后，原对话的定时器可能仍然有效。
+切换对话或只在某份 AstrBot 配置中停用插件，旧待办和定时器仍可能执行。要停止所有会话，请在插件管理中全局停用。
 
 ## 它能看到什么
 

@@ -25,6 +25,19 @@ def digest(value):
     return hashlib.blake2s(value.encode(), digest_size=16).hexdigest()
 
 
+def _storage_path(folder, filename_length):
+    """Use extended Windows paths when a child could reach MAX_PATH."""
+    if os.name == "nt":
+        absolute = os.path.abspath(folder)
+        if len(absolute.encode("utf-16-le")) // 2 + 1 + filename_length >= 260:
+            if absolute.startswith(("\\\\?\\", "\\\\.\\")):
+                return Path(absolute)
+            if absolute.startswith("\\\\"):
+                return Path("\\\\?\\UNC\\" + absolute[2:])
+            return Path("\\\\?\\" + absolute)
+    return folder
+
+
 def save(path, state):
     data = encode(state).encode("utf-8")
     if len(data) > 8_000_000 or path.is_symlink():
@@ -216,7 +229,8 @@ class Desk:
     """Events and commands mutate state on one loop. Model jobs have no host tools."""
 
     def __init__(self, path, model=None, *, allowed=(), clock=time.time):
-        self.path = Path(path) / "desk-v2"
+        # Two 32-character hashes, a hyphen and the .json suffix.
+        self.path = _storage_path(Path(path) / "desk-v2", 70)
         self.path.mkdir(parents=True, exist_ok=True)
         self.model = model
         self.clock = clock
@@ -227,6 +241,7 @@ class Desk:
         self._observing = weakref.WeakValueDictionary()
         self._recent = OrderedDict()
         self.stats = Counter()
+        self._stopping = False
         self.changed = asyncio.Event()
         self.changed.set()
         for p in self.path.glob("*.json"):
@@ -321,7 +336,8 @@ class Desk:
             # A manual escape hatch when switching to a much smaller model window.
             if room.busy or room.data["pending"]:
                 raise ValueError("Wait until the current wake is complete")
-            folder = self.path / "archives"
+            # A history archive also appends a hyphen and a 16-character ID.
+            folder = _storage_path(self.path / "archives", 87)
             folder.mkdir(exist_ok=True)
             if folder.is_symlink():
                 raise ValueError("Unexpected folder")
@@ -449,8 +465,18 @@ class Desk:
             raise
         return hit
 
+    def stop(self):
+        self._stopping = True
+        self.changed.set()
+
+    def _check_cancelled(self):
+        # Some providers turn cancellation into an ordinary error or a result.
+        if self._stopping or asyncio.current_task().cancelling():
+            raise asyncio.CancelledError
+
     async def process(self, room):
         """Claim one wake. A rejected tool action cannot erase the model's note."""
+        self._check_cancelled()
         self._retire(room)
         job = room.data["pending"]
         if not self.model or room.data["paused"] or not job or room.busy:
@@ -481,10 +507,12 @@ class Desk:
                     incoming=prompt,
                     summarize=self.model.summarize,
                 )
+                self._check_cancelled()
                 self._retire(room)
                 if revision != room.revision:
                     return
                 note, actions = await self.model.ask(prompt, prior)
+                self._check_cancelled()
                 self._retire(room)
                 if revision != room.revision:
                     return
@@ -563,13 +591,12 @@ class Desk:
                     error="",
                 )
         except (Exception, asyncio.CancelledError) as exc:
-            if (
-                isinstance(exc, asyncio.CancelledError)
-                and asyncio.current_task().cancelling()
-            ):
+            if self._stopping or asyncio.current_task().cancelling():
+                # The journal already holds the merged job. Cancelling must
+                # never depend on another successful write to that journal.
                 if revision == room.revision:
-                    room.commit(pending=replay(room.inflight, room.data["pending"]))
-                raise
+                    room.data["pending"] = replay(room.inflight, room.data["pending"])
+                raise asyncio.CancelledError from None
             if revision == room.revision:
                 room.commit(
                     failures=room.data["failures"] + 1,
@@ -583,10 +610,12 @@ class Desk:
 
     async def worker(self):
         """Idle until an event or the earliest requested timer. No polling of models."""
-        while True:
+        while not self._stopping:
+            self._check_cancelled()
             self.changed.clear()
             delay = None
             for room in list(self.rooms.values()):
+                self._check_cancelled()
                 if not self.model or room.data["paused"]:
                     continue
                 try:

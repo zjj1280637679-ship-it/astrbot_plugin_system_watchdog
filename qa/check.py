@@ -71,7 +71,7 @@ def tests():
     sys.modules[NAME] = package
     suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"))
     result = unittest.TextTestRunner().run(suite)
-    if not result.wasSuccessful() or result.skipped or result.testsRun < 97:
+    if not result.wasSuccessful() or result.skipped or result.testsRun < 98:
         raise SystemExit("Offline tests incomplete")
     return result.testsRun
 

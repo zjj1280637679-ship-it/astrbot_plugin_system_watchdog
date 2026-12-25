@@ -106,6 +106,7 @@ def validate(core, filename):
         "paused",
         "evicted",
         "ended",
+        "pre_upgrade",
     }
     print(result.stdout.strip())
     return trace

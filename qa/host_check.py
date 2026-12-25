@@ -580,12 +580,20 @@ async def check_attribution(instance, root, cid):
             desk.control(a, dict(op="pause", value=True))
         if mode == "active":
             desk.control(a, dict(op="set", name="owner", condition="kind == 'plugin'"))
-        event = await begin()
-        if mode != "paused":
-            assert instance.pending[id(event)]["room"] is a
-            assert a.metrics["kind"] == "request"
+        if mode == "pre_upgrade":
+            # An event already in flight at installation predates our marker.
+            event = message()
+            conversation = await conversations.get_conversation(umo, cid)
+            req = ProviderRequest(prompt=CANARY, conversation=conversation)
+            event.set_extra("provider_request", req)
+            assert id(event) not in instance.pending
         else:
-            assert a.data["paused"] and a.metrics is None
+            event = await begin()
+            if mode != "paused":
+                assert instance.pending[id(event)]["room"] is a
+                assert a.metrics["kind"] == "request"
+            else:
+                assert a.data["paused"] and a.metrics is None
         if mode == "evicted":
             # Retain the events so eviction cannot be confused with weakref cleanup.
             others = [await request() for _ in range(257)]
@@ -641,7 +649,7 @@ async def check_attribution(instance, root, cid):
         await fire(event, EventType.OnAgentDoneEvent, done, response)
         if mode == "active":
             assert a.metrics["kind"] == "done"
-        elif mode == "paused":
+        elif mode in ("paused", "pre_upgrade"):
             assert a.metrics is None
         await desk.process(b)
         assert b.metrics is None and b.data == before, mode
@@ -691,7 +699,7 @@ async def check_attribution(instance, root, cid):
                 await worker
 
     assert not instance.pending
-    for mode in ("same", "active", "paused", "evicted", "ended"):
+    for mode in ("same", "active", "paused", "evicted", "ended", "pre_upgrade"):
         calls.clear()
         answered.clear()
         desk = module.Desk(root / "probes" / mode, model)

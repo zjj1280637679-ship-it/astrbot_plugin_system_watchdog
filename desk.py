@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import tempfile
 import time
 import weakref
@@ -245,6 +246,9 @@ class Desk:
         self.changed = asyncio.Event()
         self.changed.set()
         for p in self.path.glob("*.json"):
+            # Copies and exports must never turn into extra billed jobs.
+            if not re.fullmatch(r"[0-9a-f]{32}-[0-9a-f]{32}\.json", p.name):
+                continue
             if self.allowed and p.stem.split("-")[0] not in self.allowed:
                 continue
             try:

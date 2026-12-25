@@ -397,7 +397,11 @@ class SystemWatchdog(Star):
             # A standalone plugin error need not have an LLM request. For
             # a finished/evicted request only its original room may receive it.
             origin = getattr(event, _ORIGIN, None)
-            if origin == "":
+            # A request from before installation or an older plugin may
+            # have no marker. It is not a standalone plugin error.
+            if origin == "" or (
+                origin is None and event.get_extra("provider_request") is not None
+            ):
                 return
             room = await self._room(event)
             if origin is not None and (not room or room.path.stem != origin):

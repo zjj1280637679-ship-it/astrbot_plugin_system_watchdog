@@ -607,6 +607,22 @@ class DeskTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.service.observe(self.room, TOOL), ["空文本"])
         self.assertEqual(self.service.observe(self.room, TOOL), [])
 
+    async def test_extra_json_copies_do_not_replay_pending_work(self):
+        self.wake()
+        path = self.room.path
+        snapshot = path.read_bytes()
+        copies = [
+            path.with_name(path.stem + "-copy.json"),
+            path.with_name("backup.json"),
+        ]
+        for copy_path in copies:
+            copy_path.write_bytes(snapshot)
+        self.restart()
+        self.assertEqual(list(self.service.rooms.values()), [self.room])
+        await self.service.process(self.room)
+        self.assertEqual(len(self.model.asks), 1)
+        self.assertTrue(all(p.read_bytes() == snapshot for p in copies))
+
     async def test_unreadable_room_never_overwrites_original(self):
         self.wake()
         path = self.room.path
